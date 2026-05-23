@@ -47,8 +47,18 @@
 
 <div class="categories" style="margin-top: 0;">
   <button id="sendTestEmailBtn" type="button">Send Test Email</button>
+  <button id="verifyEmailBtn" type="button">Verify Email Setup</button>
   <button id="triggerExpiryAlertsBtn" type="button">Trigger Expiry Alerts Now</button>
 </div>
+
+<section class="email-panel">
+  <div class="email-panel-header">
+    <h3>Email System</h3>
+    <button id="refreshEmailStatusBtn" class="btn-secondary" type="button">Refresh</button>
+  </div>
+  <div id="emailStatusGrid" class="email-status-grid"></div>
+  <p id="emailStatusMessage" class="scanner-status">Loading email status...</p>
+</section>
 
 <h3 class="section-title">Category-wise Items</h3>
 
@@ -62,38 +72,6 @@
   <tbody id="categoryTable"></tbody>
 </table>
 
-<footer>
-  <div class="footer-top">
-    <div class="latest-transaction">
-      <h3>Latest Transaction</h3>
-      <p>Added 5 items to the shopping list • 2 hours ago</p>
-    </div>
-  </div>
-
-  <h3>Team Members</h3>
-  <div class="team">
-    <div class="member">
-      <h4>Nanish Garg</h4>
-      <p>Email: nanish1367.be24@chitkarauniversity.edu.in</p>
-      <p>Contribution: Developed the backend server and API routes.</p>
-    </div>
-    <div class="member">
-      <h4>Narveer Singh</h4>
-      <p>Email: narveer1368.be24@chitkarauniversity.edu.in</p>
-      <p>Contribution: Designed the frontend interface and user experience.</p>
-    </div>
-    <div class="member">
-      <h4>Nitish Mehta</h4>
-      <p>Email: nitish1393.be24@chitkarauniversity.edu.in</p>
-      <p>Contribution: Handled database design and management.</p>
-    </div>
-    <div class="member">
-      <h4>Manish Kumar</h4>
-      <p>Email: manish1326.be24@chitkarauniversity.edu.in</p>
-      <p>Contribution: Tested the application and ensured quality.</p>
-    </div>
-  </div>
-</footer>
 
 <script src="js/common.js"></script>
 <script src="js/ui.js"></script>

@@ -19,6 +19,11 @@ const shoppingItemSchema = new mongoose.Schema(
       type: Number,
       default: 1,
       min: 1
+    },
+    unit: {
+      type: String,
+      default: "pcs",
+      trim: true
     }
   },
   { timestamps: true }

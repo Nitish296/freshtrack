@@ -22,9 +22,13 @@ Set these on both services (or use one shared Environment Group):
 Optional SMTP fallback:
 - `EMAIL_USER`
 - `EMAIL_PASS`
+- `EMAIL_FROM`
 - `EMAIL_SMTP_HOST`
 - `EMAIL_SMTP_PORT`
 - `EMAIL_SMTP_SECURE`
+- `EMAIL_RETRY_ATTEMPTS`
+- `EMAIL_RETRY_DELAY_MS`
+- `EMAIL_SKIP_SMTP_VERIFY`
 
 Optional scanner APIs:
 - `OCR_SPACE_API_KEY`
@@ -48,6 +52,12 @@ Already provided via `render.yaml`:
 
 ## 5) Validate after deploy
 - Open: `/healthz` -> should return `{ "ok": true }`.
-- Login as admin and call: `POST /api/admin/test-email`.
-- Trigger once manually: `POST /api/admin/trigger-expiry-alerts`.
+- Login as admin and open the Analytics page.
+- Click **Verify Email Setup** to test provider connectivity/login.
+- Click **Send Test Email** to send one email to the logged-in admin.
+- Click **Trigger Expiry Alerts Now** once to test expiry alert delivery.
 - Check Render logs for `Email sent ... via Resend`.
+
+Notes:
+- Resend is recommended on Render because SMTP is commonly blocked or slow on hosted platforms.
+- For Gmail SMTP, `EMAIL_PASS` must be a Gmail app password, not the normal account password.

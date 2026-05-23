@@ -1,10 +1,27 @@
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+function normalizeUnit(unit) {
+  return (unit || "pcs").trim() || "pcs";
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
   if (!APP.requireAuth()) return;
+
   const form = document.getElementById("shoppingForm");
-  if (form) {
-    form.addEventListener("submit", addShoppingItem);
-  }
+  const refreshSuggestionsBtn = document.getElementById("refreshSuggestionsBtn");
+
+  form?.addEventListener("submit", addShoppingItem);
+  refreshSuggestionsBtn?.addEventListener("click", loadShoppingSuggestions);
+
   await loadShoppingList();
+  await loadShoppingSuggestions();
 });
 
 async function loadShoppingList() {
@@ -14,17 +31,25 @@ async function loadShoppingList() {
     tbody.innerHTML = "";
 
     if (!data.length) {
-      tbody.innerHTML = "<tr><td colspan='4'>No items to buy.</td></tr>";
+      tbody.innerHTML = "<tr><td colspan='5'>No items to buy.</td></tr>";
       return;
     }
 
     data.forEach((item) => {
       const tr = document.createElement("tr");
       tr.innerHTML = `
-        <td>${item.name}</td>
-        <td>${item.category}</td>
-        <td>${item.qtyNeeded}</td>
-        <td><button onclick="removeItem('${item._id}')">Bought</button></td>
+        <td>${escapeHtml(item.name)}</td>
+        <td>${escapeHtml(item.category)}</td>
+        <td>
+          <input class="shopping-inline-input" id="qty-${item._id}" type="number" min="1" step="1" value="${Number(item.qtyNeeded || 1)}">
+        </td>
+        <td>
+          <input class="shopping-inline-input" id="unit-${item._id}" value="${escapeHtml(item.unit || "pcs")}">
+        </td>
+        <td>
+          <button onclick="updateShoppingItem('${item._id}')">Save</button>
+          <button onclick="removeItem('${item._id}')">Bought</button>
+        </td>
       `;
 
       tbody.appendChild(tr);
@@ -34,10 +59,92 @@ async function loadShoppingList() {
   }
 }
 
+async function loadShoppingSuggestions() {
+  const box = document.getElementById("suggestionsBox");
+  if (!box) return;
+
+  try {
+    const data = await APP.apiFetch("/items/shopping/suggestions");
+    box.innerHTML = "";
+
+    if (!data.length) {
+      box.innerHTML = "<p class='muted'>No previous inventory suggestions yet.</p>";
+      return;
+    }
+
+    data.forEach((item) => {
+      const card = document.createElement("div");
+      card.className = "suggestion-card";
+      card.innerHTML = `
+        <div class="suggestion-card-title">${escapeHtml(item.name)}</div>
+        <div class="suggestion-card-meta">${escapeHtml(item.category)}</div>
+        <div class="suggestion-edit-row">
+          <input id="suggestion-qty-${item._id}" type="number" min="1" step="1" value="${Number(item.qtyNeeded || 1)}">
+          <input id="suggestion-unit-${item._id}" value="${escapeHtml(item.unit || "pcs")}">
+        </div>
+        <button type="button" class="suggestion-add-btn">Add</button>
+      `;
+
+      const button = card.querySelector(".suggestion-add-btn");
+      button?.addEventListener("click", () => addSuggestionToShopping(item._id, item.name, item.category));
+      box.appendChild(card);
+    });
+  } catch (err) {
+    box.innerHTML = `<p class="muted">${escapeHtml(err.message)}</p>`;
+  }
+}
+
 async function removeItem(id) {
   try {
     await APP.apiFetch(`/items/shopping/${id}`, { method: "DELETE" });
     await loadShoppingList();
+    await loadShoppingSuggestions();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function updateShoppingItem(id) {
+  const qtyNeeded = Number(document.getElementById(`qty-${id}`)?.value);
+  const unit = normalizeUnit(document.getElementById(`unit-${id}`)?.value);
+
+  try {
+    const data = await APP.apiFetch(`/items/shopping/${id}`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ qtyNeeded, unit })
+    });
+
+    alert(data.message || "Shopping item updated");
+    await loadShoppingList();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function addShoppingPayload({ name, category, qtyNeeded, unit }) {
+  const data = await APP.apiFetch("/items/shopping", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ name, category, qtyNeeded, unit })
+  });
+
+  await loadShoppingList();
+  await loadShoppingSuggestions();
+  return data;
+}
+
+async function addSuggestionToShopping(id, name, category) {
+  const qtyNeeded = Number(document.getElementById(`suggestion-qty-${id}`)?.value);
+  const unit = normalizeUnit(document.getElementById(`suggestion-unit-${id}`)?.value);
+
+  try {
+    const data = await addShoppingPayload({ name, category, qtyNeeded, unit });
+    alert(data.message || "Suggestion added to shopping list");
   } catch (err) {
     alert(err.message);
   }
@@ -49,20 +156,15 @@ async function addShoppingItem(event) {
   const name = document.getElementById("shoppingName").value.trim();
   const category = document.getElementById("shoppingCategory").value;
   const qtyNeeded = Number(document.getElementById("shoppingQtyNeeded").value);
+  const unit = normalizeUnit(document.getElementById("shoppingUnit").value);
 
   try {
-    const data = await APP.apiFetch("/items/shopping", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({ name, category, qtyNeeded })
-    });
+    const data = await addShoppingPayload({ name, category, qtyNeeded, unit });
 
     alert(data.message || "Added to shopping list");
     event.target.reset();
     document.getElementById("shoppingQtyNeeded").value = 1;
-    await loadShoppingList();
+    document.getElementById("shoppingUnit").value = "pcs";
   } catch (err) {
     alert(err.message);
   }
@@ -74,4 +176,6 @@ function logout() {
 }
 
 window.removeItem = removeItem;
+window.updateShoppingItem = updateShoppingItem;
+window.addSuggestionToShopping = addSuggestionToShopping;
 window.logout = logout;

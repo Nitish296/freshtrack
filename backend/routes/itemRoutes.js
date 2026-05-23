@@ -2,6 +2,7 @@ const express = require("express");
 const auth = require("../middleware/authMiddleware");
 const upload = require("../middleware/upload");
 
+const InventorySuggestion = require("../models/InventorySuggestion");
 const ShoppingItem = require("../models/ShoppingItem");
 const Vegetable = require("../models/vegetable");
 const Grain = require("../models/grain");
@@ -69,6 +70,55 @@ async function removeShoppingItemsIfInInventory(userId, category, name) {
   });
 }
 
+function normalizeUnit(unit) {
+  return (unit || "pcs").toString().trim() || "pcs";
+}
+
+function normalizeShoppingQty(value) {
+  const qty = value === undefined || value === "" ? 1 : Number(value);
+  return Number.isFinite(qty) && qty >= 1 ? qty : null;
+}
+
+async function rememberInventorySuggestion(userId, category, item) {
+  if (!item?.name) return;
+
+  const qtyNeeded = normalizeShoppingQty(item.qty) || 1;
+
+  await InventorySuggestion.findOneAndUpdate(
+    {
+      userId,
+      category,
+      name: exactNameRegex(item.name)
+    },
+    {
+      $set: {
+        userId,
+        category,
+        name: item.name.trim(),
+        qtyNeeded,
+        unit: normalizeUnit(item.unit),
+        lastSeenAt: new Date()
+      }
+    },
+    { upsert: true, new: true }
+  );
+}
+
+async function removeInventoryItemAtZero(Model, userId, category, item) {
+  await rememberInventorySuggestion(userId, category, item);
+  await Model.deleteOne({ _id: item._id, userId });
+}
+
+async function cleanupZeroQuantityItems(Model, userId, category) {
+  const zeroItems = await Model.find({ userId, qty: { $lte: 0 } });
+
+  for (const item of zeroItems) {
+    await removeInventoryItemAtZero(Model, userId, category, item);
+  }
+
+  return zeroItems.length;
+}
+
 function buildItemPayload(req) {
   const qty = Number(req.body.qty);
   const price = req.body.price === undefined || req.body.price === "" ? 0 : Number(req.body.price);
@@ -104,6 +154,7 @@ router.get("/alerts/expiring", auth, async (req, res) => {
     for (const Model of allModels) {
       const items = await Model.find({
         userId: req.userId,
+        qty: { $gt: 0 },
         expiryDate: { $lte: alertDate }
       }).sort({ expiryDate: 1 });
 
@@ -138,12 +189,41 @@ router.get("/shopping/list", auth, async (req, res) => {
   }
 });
 
+/* GET SHOPPING SUGGESTIONS FROM PREVIOUS INVENTORY ITEMS */
+router.get("/shopping/suggestions", auth, async (req, res) => {
+  try {
+    const suggestions = await InventorySuggestion.find({ userId: req.userId })
+      .sort({ lastSeenAt: -1, updatedAt: -1 })
+      .limit(30);
+
+    const visibleSuggestions = [];
+
+    for (const suggestion of suggestions) {
+      const isInInventory = await inventoryHasItem(req.userId, suggestion.category, suggestion.name);
+      if (isInInventory) continue;
+
+      const alreadyInShopping = await ShoppingItem.findOne({
+        userId: req.userId,
+        category: suggestion.category,
+        name: exactNameRegex(suggestion.name)
+      }).select("_id");
+
+      if (!alreadyInShopping) visibleSuggestions.push(suggestion);
+    }
+
+    res.json(visibleSuggestions);
+  } catch (err) {
+    res.status(500).json({ message: "Failed to load shopping suggestions" });
+  }
+});
+
 /* ADD SHOPPING ITEM */
 router.post("/shopping", auth, async (req, res) => {
   try {
     const name = (req.body.name || "").trim();
     const category = normalizeCategory(req.body.category);
-    const qtyNeeded = req.body.qtyNeeded === undefined ? 1 : Number(req.body.qtyNeeded);
+    const qtyNeeded = normalizeShoppingQty(req.body.qtyNeeded);
+    const unit = normalizeUnit(req.body.unit);
 
     if (!name || !getModel(category)) {
       return res
@@ -151,7 +231,7 @@ router.post("/shopping", auth, async (req, res) => {
         .json({ message: "Invalid category. Use vegetables, grains, pulses, medicines, or packed" });
     }
 
-    if (Number.isNaN(qtyNeeded) || qtyNeeded < 1) {
+    if (!qtyNeeded) {
       return res.status(400).json({ message: "qtyNeeded must be at least 1" });
     }
 
@@ -168,6 +248,7 @@ router.post("/shopping", auth, async (req, res) => {
 
     if (existing) {
       existing.qtyNeeded += qtyNeeded;
+      existing.unit = unit;
       await existing.save();
       return res.json({ message: "Shopping item updated", item: existing });
     }
@@ -176,12 +257,36 @@ router.post("/shopping", auth, async (req, res) => {
       userId: req.userId,
       name,
       category,
-      qtyNeeded
+      qtyNeeded,
+      unit
     });
 
     res.json({ message: "Added to shopping list", item });
   } catch (err) {
     res.status(500).json({ message: "Failed to add shopping item" });
+  }
+});
+
+/* EDIT SHOPPING ITEM */
+router.put("/shopping/:id", auth, async (req, res) => {
+  try {
+    const qtyNeeded = normalizeShoppingQty(req.body.qtyNeeded);
+    const unit = normalizeUnit(req.body.unit);
+
+    if (!qtyNeeded) {
+      return res.status(400).json({ message: "qtyNeeded must be at least 1" });
+    }
+
+    const item = await ShoppingItem.findOneAndUpdate(
+      { _id: req.params.id, userId: req.userId },
+      { $set: { qtyNeeded, unit } },
+      { new: true }
+    );
+
+    if (!item) return res.status(404).json({ message: "Shopping item not found" });
+    res.json({ message: "Shopping item updated", item });
+  } catch (err) {
+    res.status(500).json({ message: "Failed to update shopping item" });
   }
 });
 
@@ -206,9 +311,11 @@ router.get("/:category", auth, async (req, res) => {
         .json({ message: "Invalid category. Use vegetables, grains, pulses, medicines, or packed" });
     }
 
+    await cleanupZeroQuantityItems(Model, req.userId, category);
+
     const { q, expiryFilter = "all", sortBy = "expiryDate", sortOrder = "asc" } = req.query;
 
-    const query = { userId: req.userId };
+    const query = { userId: req.userId, qty: { $gt: 0 } };
 
     if (q) {
       query.name = { $regex: q.trim(), $options: "i" };
@@ -257,6 +364,7 @@ router.post("/:category", auth, upload.single("image"), async (req, res) => {
       ...payload
     });
 
+    await rememberInventorySuggestion(req.userId, category, item);
     await removeShoppingItemsIfInInventory(req.userId, category, payload.name);
 
     res.json({ message: "Item added successfully", item });
@@ -281,7 +389,7 @@ router.put("/:category/:id", auth, async (req, res) => {
       return res.status(400).json({ message: "Used quantity must be greater than 0" });
     }
 
-    const item = await Model.findById(req.params.id);
+    const item = await Model.findOne({ _id: req.params.id, userId: req.userId });
     if (!item) return res.status(404).json({ message: "Item not found" });
 
     if (item.qty < usedQty) {
@@ -296,25 +404,22 @@ router.put("/:category/:id", auth, async (req, res) => {
       item.usedAfterExpiryQty = (item.usedAfterExpiryQty || 0) + usedQty;
     }
 
-    if (item.qty === 0) {
-      const exists = await ShoppingItem.findOne({
-        userId: req.userId,
-        name: item.name,
-        category
-      });
-
-      if (!exists) {
-        await ShoppingItem.create({
-          userId: req.userId,
+    if (item.qty <= 0) {
+      await removeInventoryItemAtZero(Model, req.userId, category, item);
+      return res.json({
+        message: "Quantity reached zero. Item removed from inventory and saved as a shopping suggestion.",
+        removed: true,
+        suggestion: {
           name: item.name,
           category,
-          qtyNeeded: 1
-        });
-      }
-    } else {
-      await removeShoppingItemsIfInInventory(req.userId, category, item.name);
+          qtyNeeded: normalizeShoppingQty(usedQty) || 1,
+          unit: normalizeUnit(item.unit)
+        }
+      });
     }
 
+    await rememberInventorySuggestion(req.userId, category, item);
+    await removeShoppingItemsIfInInventory(req.userId, category, item.name);
     await item.save();
     res.json({ message: "Quantity updated", item });
   } catch (err) {
@@ -345,32 +450,29 @@ router.put("/:category/edit/:id", auth, async (req, res) => {
       return res.status(400).json({ message: "Price cannot be negative" });
     }
 
-    const item = await Model.findById(req.params.id);
+    const item = await Model.findOne({ _id: req.params.id, userId: req.userId });
     if (!item) return res.status(404).json({ message: "Item not found" });
 
     item.qty = qty;
     if (price !== undefined) item.price = price;
     if (expiryDate) item.expiryDate = expiryDate;
 
-    if (item.qty === 0) {
-      const exists = await ShoppingItem.findOne({
-        userId: req.userId,
-        name: item.name,
-        category
-      });
-
-      if (!exists) {
-        await ShoppingItem.create({
-          userId: req.userId,
+    if (item.qty <= 0) {
+      await removeInventoryItemAtZero(Model, req.userId, category, item);
+      return res.json({
+        message: "Quantity is zero. Item removed from inventory and saved as a shopping suggestion.",
+        removed: true,
+        suggestion: {
           name: item.name,
           category,
-          qtyNeeded: 1
-        });
-      }
-    } else {
-      await removeShoppingItemsIfInInventory(req.userId, category, item.name);
+          qtyNeeded: 1,
+          unit: normalizeUnit(item.unit)
+        }
+      });
     }
 
+    await rememberInventorySuggestion(req.userId, category, item);
+    await removeShoppingItemsIfInInventory(req.userId, category, item.name);
     await item.save();
     res.json({ message: "Item updated successfully", item });
   } catch (err) {
@@ -389,7 +491,11 @@ router.delete("/:category/:id", auth, async (req, res) => {
         .json({ message: "Invalid category. Use vegetables, grains, pulses, medicines, or packed" });
     }
 
-    await Model.findOneAndDelete({ _id: req.params.id, userId: req.userId });
+    const item = await Model.findOne({ _id: req.params.id, userId: req.userId });
+    if (!item) return res.status(404).json({ message: "Item not found" });
+
+    await rememberInventorySuggestion(req.userId, category, item);
+    await Model.deleteOne({ _id: item._id, userId: req.userId });
     res.json({ message: "Item deleted successfully" });
   } catch (err) {
     res.status(500).json({ message: "Failed to delete item" });

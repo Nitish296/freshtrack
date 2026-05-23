@@ -3,63 +3,72 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Create Account</title>
+  <title>Create Account - FreshTrack</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
-<body>
-<header class="navbar">
-  <h2>FreshTrack</h2>
-  <div class="top-links">
-    <a href="login.html">Back to login</a>
-  </div>
-</header>
+<body class="auth-page register-page">
+  <main class="auth-hero">
+    <nav class="auth-nav">
+      <a class="brand-mark" href="login.html">
+        <span class="brand-icon">F</span>
+        <span>FreshTrack</span>
+      </a>
+      <a class="auth-nav-link" href="login.html">Back to login</a>
+    </nav>
 
-<div class="auth-box">
-  <h2>Create Account</h2>
-  <form id="registerForm">
-    <input id="name" placeholder="Name" required>
-    <input id="email" type="email" placeholder="Email" required>
-    <input id="password" type="password" placeholder="Password" required>
-    <button type="submit">Register</button>
-  </form>
-  <p class="auth-note">Already have an account? <a href="login.html">Login</a></p>
-</div>
+    <section class="auth-layout">
+      <div class="auth-story">
+        <p class="eyebrow">Fresh food, less waste</p>
+        <h1>Build a pantry that reminds you before food goes unused.</h1>
+        <p class="auth-copy">
+          Create your account to scan items, monitor expiry dates, and keep a clean shopping list from your real usage.
+        </p>
 
-<footer>
-  <div class="footer-top">
-    <div class="latest-transaction">
-      <h3>Latest Transaction</h3>
-      <p>Added 5 items to the shopping list • 2 hours ago</p>
-    </div>
-  </div>
+        <div class="floating-insights" aria-label="FreshTrack highlights">
+          <div class="insight-card insight-primary">
+            <span>Expiry Alerts</span>
+            <strong>Automatic</strong>
+          </div>
+          <div class="insight-card">
+            <span>Barcode Lookup</span>
+            <strong>Fast</strong>
+          </div>
+          <div class="insight-card">
+            <span>Inventory</span>
+            <strong>Organized</strong>
+          </div>
+        </div>
+      </div>
 
-  <h3>Team Members</h3>
-  <div class="team">
-    <div class="member">
-      <h4>Nanish Garg</h4>
-      <p>Email: nanish1367.be24@chitkarauniversity.edu.in</p>
-      <p>Contribution: Developed the backend server and API routes.</p>
-    </div>
-    <div class="member">
-      <h4>Narveer Singh</h4>
-      <p>Email: narveer1368.be24@chitkarauniversity.edu.in</p>
-      <p>Contribution: Designed the frontend interface and user experience.</p>
-    </div>
-    <div class="member">
-      <h4>Nitish Mehta</h4>
-      <p>Email: nitish1393.be24@chitkarauniversity.edu.in</p>
-      <p>Contribution: Handled database design and management.</p>
-    </div>
-    <div class="member">
-      <h4>Manish Kumar</h4>
-      <p>Email: manish1326.be24@chitkarauniversity.edu.in</p>
-      <p>Contribution: Tested the application and ensured quality.</p>
-    </div>
-  </div>
-</footer>
+      <div class="auth-panel">
+        <div class="auth-panel-heading">
+          <p>Start fresh</p>
+          <h2>Create account</h2>
+        </div>
 
-<script src="js/common.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/auth.js"></script>
+        <form id="registerForm" class="auth-form">
+          <label>
+            <span>Name</span>
+            <input id="name" placeholder="Your name" required>
+          </label>
+          <label>
+            <span>Email</span>
+            <input id="email" type="email" placeholder="you@example.com" required>
+          </label>
+          <label>
+            <span>Password</span>
+            <input id="password" type="password" placeholder="Create password" required>
+          </label>
+          <button type="submit">Create Account</button>
+        </form>
+
+        <p class="auth-note">Already have an account? <a href="login.html">Sign in</a></p>
+      </div>
+    </section>
+  </main>
+
+  <script src="js/common.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/auth.js"></script>
 </body>
 </html>

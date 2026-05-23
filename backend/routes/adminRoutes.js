@@ -102,21 +102,55 @@ router.post("/test-email", async (req, res) => {
     const now = new Date().toISOString();
     const message = `Hi ${user.name || "User"},\n\nThis is a FreshTrack test email sent at ${now}.\n\nIf you received this, your email setup is working.`;
 
-    await sendEmail(user.email, "FreshTrack Test Email", message);
+    const result = await sendEmail(user.email, "FreshTrack Test Email", message);
 
-    res.json({ message: `Test email sent to ${user.email}` });
+    res.json({
+      message: `Test email sent to ${user.email}`,
+      provider: result.provider,
+      emailStatus: sendEmail.getEmailStatus()
+    });
   } catch (error) {
-    res.status(500).json({ message: "Failed to send test email" });
+    console.error("Test email failed:", error.message);
+    res.status(500).json({
+      message: "Failed to send test email",
+      error: error.message,
+      emailStatus: sendEmail.getEmailStatus()
+    });
+  }
+});
+
+/* CHECK EMAIL CONFIG WITHOUT SENDING A MESSAGE */
+router.get("/email-status", async (req, res) => {
+  res.json(sendEmail.getEmailStatus());
+});
+
+/* VERIFY EMAIL TRANSPORT LOGIN/CONNECTIVITY */
+router.post("/verify-email", async (req, res) => {
+  try {
+    const result = await sendEmail.verifyEmailTransport();
+    res.json({
+      message: `Email transport verified via ${result.provider}`,
+      provider: result.provider,
+      emailStatus: sendEmail.getEmailStatus()
+    });
+  } catch (error) {
+    console.error("Email transport verification failed:", error.message);
+    res.status(500).json({
+      message: "Email transport verification failed",
+      error: error.message,
+      emailStatus: sendEmail.getEmailStatus()
+    });
   }
 });
 
 /* MANUAL TRIGGER FOR EXPIRY EMAIL JOB */
 router.post("/trigger-expiry-alerts", async (req, res) => {
   try {
-    await sendExpiryAlerts();
-    res.json({ message: "Expiry alert job triggered" });
+    const summary = await sendExpiryAlerts();
+    res.json({ message: "Expiry alert job triggered", summary });
   } catch (error) {
-    res.status(500).json({ message: "Failed to trigger expiry alerts" });
+    console.error("Manual expiry alert trigger failed:", error.message);
+    res.status(500).json({ message: "Failed to trigger expiry alerts", error: error.message });
   }
 });
 

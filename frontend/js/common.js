@@ -108,7 +108,12 @@ async function apiFetch(path, options = {}) {
       window.location.href = "dashboard.html";
     }
 
-    throw new Error(message);
+    const error = new Error(message);
+    if (data && typeof data === "object") {
+      Object.assign(error, data);
+    }
+    error.status = response.status;
+    throw error;
   }
 
   return data;

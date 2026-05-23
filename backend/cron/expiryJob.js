@@ -32,6 +32,16 @@ function buildAlertMessage(userName, items) {
   )}\n\nPlease use or restock them.\n\n- FreshTrack`;
 }
 
+function createEmptySummary() {
+  return {
+    usersWithExpiringItems: 0,
+    emailsSent: 0,
+    skippedUsers: 0,
+    failedEmails: 0,
+    errors: []
+  };
+}
+
 async function collectExpiringItemsByUser(userId = null) {
   const today = new Date();
   const alertDate = new Date();
@@ -69,44 +79,74 @@ async function collectExpiringItemsByUser(userId = null) {
 }
 
 async function sendExpiryAlertsForUser(userId) {
+  const summary = createEmptySummary();
   const perUserItems = await collectExpiringItemsByUser(userId);
   const items = perUserItems.get(String(userId)) || [];
 
   if (!items.length) {
     console.log(`No expiring items for user ${userId}`);
-    return;
+    return summary;
   }
 
+  summary.usersWithExpiringItems = 1;
+
   const user = await User.findById(userId).select("name email");
-  if (!user || !user.email) return;
+  if (!user || !user.email) {
+    summary.skippedUsers = 1;
+    return summary;
+  }
 
   const message = buildAlertMessage(user.name, items);
   await sendEmail(user.email, "FreshTrack Expiry Alert", message);
+  summary.emailsSent = 1;
+  return summary;
 }
 
 async function sendExpiryAlerts() {
+  const summary = createEmptySummary();
   const perUserItems = await collectExpiringItemsByUser();
 
   if (!perUserItems.size) {
     console.log("No expiring items found for email alerts");
-    return;
+    return summary;
   }
 
   const userIds = [...perUserItems.keys()];
+  summary.usersWithExpiringItems = userIds.length;
+
   const users = await User.find({ _id: { $in: userIds } }).select("name email");
+  const foundUserIds = new Set(users.map((user) => String(user._id)));
+
+  summary.skippedUsers += userIds.filter((id) => !foundUserIds.has(String(id))).length;
 
   for (const user of users) {
     const items = perUserItems.get(String(user._id)) || [];
-    if (!items.length || !user.email) continue;
+    if (!items.length || !user.email) {
+      summary.skippedUsers += 1;
+      continue;
+    }
 
     const message = buildAlertMessage(user.name, items);
 
     try {
       await sendEmail(user.email, "FreshTrack Expiry Alert", message);
-    } catch {
+      summary.emailsSent += 1;
+    } catch (error) {
+      summary.failedEmails += 1;
+      summary.errors.push({
+        userId: String(user._id),
+        email: user.email,
+        message: error.message
+      });
+      console.error(`Expiry email failed for user ${user._id}:`, error.message);
       // Continue processing remaining users.
     }
   }
+
+  console.log(
+    `Expiry alerts complete: ${summary.emailsSent} sent, ${summary.failedEmails} failed, ${summary.skippedUsers} skipped`
+  );
+  return summary;
 }
 
 function startExpiryCron() {
