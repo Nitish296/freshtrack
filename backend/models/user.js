@@ -21,6 +21,11 @@ const userSchema = new mongoose.Schema(
       type: String,
       enum: ["user", "admin"],
       default: "user"
+    },
+    expiryAlertDays: {
+      type: Number,
+      default: 3,
+      min: 1
     }
   },
   { timestamps: true }

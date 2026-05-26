@@ -41,6 +41,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
 
+  await loadUserSettings();
   await loadItems(currentCategory);
   await loadExpiryAlerts();
 });
@@ -68,7 +69,10 @@ async function loadItems(category) {
       );
 
       const tr = document.createElement("tr");
-      if (daysLeft <= 3) tr.style.background = "#fff3cd";
+      if (daysLeft <= 3) {
+        tr.style.background = "#fff3cd";
+        tr.style.color = "#000000";
+      }
 
       const imageMarkup = item.image
         ? `<img src="/uploads/${item.image}" width="40" height="40" alt="${item.name}">`
@@ -99,8 +103,11 @@ async function loadExpiryAlerts() {
     const list = document.getElementById("expiryAlerts");
     list.innerHTML = "";
 
+    const displaySpan = document.getElementById("alertDaysDisplay");
+    const alertDays = displaySpan?.textContent || "3";
+
     if (!data.length) {
-      list.innerHTML = "<li>No items expiring in the next 3 days.</li>";
+      list.innerHTML = `<li>No items expiring in the next ${alertDays} days.</li>`;
       return;
     }
 
@@ -109,8 +116,10 @@ async function loadExpiryAlerts() {
         (new Date(item.expiryDate) - new Date()) / (1000 * 60 * 60 * 24)
       );
 
+      const categoryName = item.category ? item.category.charAt(0).toUpperCase() + item.category.slice(1) : "Item";
+
       const li = document.createElement("li");
-      li.textContent = `${item.name} expires in ${Math.max(daysLeft, 0)} day(s)`;
+      li.textContent = `${item.name} (${categoryName}) expires in ${Math.max(daysLeft, 0)} day(s)`;
       list.appendChild(li);
     });
   } catch (err) {
@@ -193,6 +202,50 @@ async function clearFilters() {
   await loadItems(currentCategory);
 }
 
+async function loadUserSettings() {
+  try {
+    const settings = await APP.apiFetch("/auth/settings");
+    const days = settings.expiryAlertDays || 3;
+    
+    const displaySpan = document.getElementById("alertDaysDisplay");
+    const input = document.getElementById("expiryDaysInput");
+    
+    if (displaySpan) displaySpan.textContent = days;
+    if (input) input.value = days;
+  } catch (err) {
+    console.error("Failed to load user settings:", err.message);
+  }
+}
+
+async function saveExpirySettings() {
+  const input = document.getElementById("expiryDaysInput");
+  const expiryAlertDays = Number(input?.value);
+  
+  if (!expiryAlertDays || expiryAlertDays < 1) {
+    alert("Please enter a valid number of days (at least 1).");
+    return;
+  }
+  
+  try {
+    const res = await APP.apiFetch("/auth/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ expiryAlertDays })
+    });
+    
+    alert(res.message || "Settings updated successfully!");
+    
+    const displaySpan = document.getElementById("alertDaysDisplay");
+    if (displaySpan) displaySpan.textContent = expiryAlertDays;
+    
+    // Reload items and alerts
+    await loadExpiryAlerts();
+    await loadItems(currentCategory);
+  } catch (err) {
+    alert("Failed to save settings: " + err.message);
+  }
+}
+
 function logout() {
   APP.clearSession();
   window.location.href = "login.html";
@@ -205,3 +258,5 @@ window.deleteItem = deleteItem;
 window.applyFilters = applyFilters;
 window.clearFilters = clearFilters;
 window.logout = logout;
+window.loadUserSettings = loadUserSettings;
+window.saveExpirySettings = saveExpirySettings;

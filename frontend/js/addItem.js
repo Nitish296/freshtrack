@@ -243,6 +243,18 @@ async function fillFromBarcode(code) {
     if (!unitInput.value && product.unit) unitInput.value = product.unit;
     if (product.category) categoryInput.value = product.category;
 
+    const expiryInput = document.getElementById("expiryDate");
+    if (expiryInput) {
+      if (product.expiryDate) {
+        expiryInput.value = product.expiryDate;
+      } else {
+        const today = new Date();
+        const defaultExpiry = new Date();
+        defaultExpiry.setDate(today.getDate() + 3);
+        expiryInput.value = defaultExpiry.toISOString().split("T")[0];
+      }
+    }
+
     updateScannerStatus(`Product details filled via ${product.source}. Scan expiry text or enter manually.`);
   } catch (err) {
     const message = err?.message ? `Product lookup failed: ${err.message}` : "Product lookup failed.";

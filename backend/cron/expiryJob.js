@@ -17,7 +17,7 @@ const models = {
 
 let jobStarted = false;
 
-function buildAlertMessage(userName, items) {
+function buildAlertMessage(userName, items, alertDays) {
   const lines = items
     .sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate))
     .map(
@@ -27,7 +27,7 @@ function buildAlertMessage(userName, items) {
           .split("T")[0]}`
     );
 
-  return `Hi ${userName || "User"},\n\nThese items are expiring within 3 days:\n\n${lines.join(
+  return `Hi ${userName || "User"},\n\nThese items are expiring within ${alertDays} days:\n\n${lines.join(
     "\n"
   )}\n\nPlease use or restock them.\n\n- FreshTrack`;
 }
@@ -42,46 +42,43 @@ function createEmptySummary() {
   };
 }
 
-async function collectExpiringItemsByUser(userId = null) {
+async function collectExpiringItemsForUser(userId, alertDays) {
   const today = new Date();
   const alertDate = new Date();
-  alertDate.setDate(today.getDate() + 3);
+  alertDate.setDate(today.getDate() + alertDays);
 
-  const perUserItems = new Map();
+  const itemsList = [];
 
   for (const category of Object.keys(models)) {
     const Model = models[category];
-    const query = {
+    const items = await Model.find({
+      userId,
+      qty: { $gt: 0 },
       expiryDate: { $lte: alertDate }
-    };
-
-    if (userId) {
-      query.userId = userId;
-    }
-
-    const items = await Model.find(query).select("name expiryDate userId");
+    }).select("name expiryDate");
 
     items.forEach((item) => {
-      const userKey = String(item.userId);
-      const list = perUserItems.get(userKey) || [];
-
-      list.push({
+      itemsList.push({
         name: item.name,
         category,
         expiryDate: item.expiryDate
       });
-
-      perUserItems.set(userKey, list);
     });
   }
 
-  return perUserItems;
+  return itemsList;
 }
 
 async function sendExpiryAlertsForUser(userId) {
   const summary = createEmptySummary();
-  const perUserItems = await collectExpiringItemsByUser(userId);
-  const items = perUserItems.get(String(userId)) || [];
+  const user = await User.findById(userId).select("name email expiryAlertDays");
+  if (!user || !user.email) {
+    summary.skippedUsers = 1;
+    return summary;
+  }
+
+  const alertDays = user.expiryAlertDays || 3;
+  const items = await collectExpiringItemsForUser(userId, alertDays);
 
   if (!items.length) {
     console.log(`No expiring items for user ${userId}`);
@@ -90,13 +87,7 @@ async function sendExpiryAlertsForUser(userId) {
 
   summary.usersWithExpiringItems = 1;
 
-  const user = await User.findById(userId).select("name email");
-  if (!user || !user.email) {
-    summary.skippedUsers = 1;
-    return summary;
-  }
-
-  const message = buildAlertMessage(user.name, items);
+  const message = buildAlertMessage(user.name, items, alertDays);
   await sendEmail(user.email, "FreshTrack Expiry Alert", message);
   summary.emailsSent = 1;
   return summary;
@@ -104,29 +95,23 @@ async function sendExpiryAlertsForUser(userId) {
 
 async function sendExpiryAlerts() {
   const summary = createEmptySummary();
-  const perUserItems = await collectExpiringItemsByUser();
-
-  if (!perUserItems.size) {
-    console.log("No expiring items found for email alerts");
-    return summary;
-  }
-
-  const userIds = [...perUserItems.keys()];
-  summary.usersWithExpiringItems = userIds.length;
-
-  const users = await User.find({ _id: { $in: userIds } }).select("name email");
-  const foundUserIds = new Set(users.map((user) => String(user._id)));
-
-  summary.skippedUsers += userIds.filter((id) => !foundUserIds.has(String(id))).length;
+  const users = await User.find({}).select("name email expiryAlertDays");
 
   for (const user of users) {
-    const items = perUserItems.get(String(user._id)) || [];
-    if (!items.length || !user.email) {
+    if (!user.email) {
       summary.skippedUsers += 1;
       continue;
     }
 
-    const message = buildAlertMessage(user.name, items);
+    const alertDays = user.expiryAlertDays || 3;
+    const items = await collectExpiringItemsForUser(user._id, alertDays);
+
+    if (!items.length) {
+      continue;
+    }
+
+    summary.usersWithExpiringItems += 1;
+    const message = buildAlertMessage(user.name, items, alertDays);
 
     try {
       await sendEmail(user.email, "FreshTrack Expiry Alert", message);
@@ -139,7 +124,6 @@ async function sendExpiryAlerts() {
         message: error.message
       });
       console.error(`Expiry email failed for user ${user._id}:`, error.message);
-      // Continue processing remaining users.
     }
   }
 

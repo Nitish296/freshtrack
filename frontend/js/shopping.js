@@ -11,6 +11,22 @@ function normalizeUnit(unit) {
   return (unit || "pcs").trim() || "pcs";
 }
 
+let shoppingItems = [];
+
+function getDefaultExpiryDate(category) {
+  const date = new Date();
+  if (category === "vegetables") {
+    date.setDate(date.getDate() + 7);
+  } else if (category === "medicines") {
+    date.setDate(date.getDate() + 365);
+  } else if (category === "grains" || category === "pulses") {
+    date.setDate(date.getDate() + 180);
+  } else {
+    date.setDate(date.getDate() + 30);
+  }
+  return date.toISOString().split("T")[0];
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
   if (!APP.requireAuth()) return;
 
@@ -27,6 +43,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 async function loadShoppingList() {
   try {
     const data = await APP.apiFetch("/items/shopping/list");
+    shoppingItems = data;
     const tbody = document.getElementById("shoppingBody");
     tbody.innerHTML = "";
 
@@ -48,7 +65,7 @@ async function loadShoppingList() {
         </td>
         <td>
           <button onclick="updateShoppingItem('${item._id}')">Save</button>
-          <button onclick="removeItem('${item._id}')">Bought</button>
+          <button onclick="buyItem('${item._id}')">Bought</button>
         </td>
       `;
 
@@ -97,6 +114,47 @@ async function loadShoppingSuggestions() {
 async function removeItem(id) {
   try {
     await APP.apiFetch(`/items/shopping/${id}`, { method: "DELETE" });
+    await loadShoppingList();
+    await loadShoppingSuggestions();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function buyItem(id) {
+  const item = shoppingItems.find(x => x._id === id);
+  if (!item) return;
+
+  const qtyNeededInput = document.getElementById(`qty-${id}`);
+  const unitInput = document.getElementById(`unit-${id}`);
+  const qty = Number(qtyNeededInput?.value || 1);
+  const unit = normalizeUnit(unitInput?.value || "pcs");
+
+  const defaultDate = getDefaultExpiryDate(item.category);
+  const expiryDateInput = prompt(`Enter expiry date for ${item.name} (YYYY-MM-DD):`, defaultDate);
+  if (expiryDateInput === null) return; // user cancelled
+
+  const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+  let expiryDate = expiryDateInput.trim();
+  if (!dateRegex.test(expiryDate)) {
+    alert("Invalid date format. Using default: " + defaultDate);
+    expiryDate = defaultDate;
+  }
+
+  const priceInput = prompt(`Enter price for ${item.name} (optional):`, "0");
+  if (priceInput === null) return; // user cancelled
+  const price = Number(priceInput) || 0;
+
+  try {
+    const data = await APP.apiFetch(`/items/shopping/${id}/buy`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ qty, unit, expiryDate, price })
+    });
+
+    alert(data.message || "Item bought and added to inventory!");
     await loadShoppingList();
     await loadShoppingSuggestions();
   } catch (err) {
@@ -176,6 +234,8 @@ function logout() {
 }
 
 window.removeItem = removeItem;
+window.buyItem = buyItem;
 window.updateShoppingItem = updateShoppingItem;
 window.addSuggestionToShopping = addSuggestionToShopping;
 window.logout = logout;
+

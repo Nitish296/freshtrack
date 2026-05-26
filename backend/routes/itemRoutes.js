@@ -1,6 +1,7 @@
 const express = require("express");
 const auth = require("../middleware/authMiddleware");
 const upload = require("../middleware/upload");
+const User = require("../models/user");
 
 const InventorySuggestion = require("../models/InventorySuggestion");
 const ShoppingItem = require("../models/ShoppingItem");
@@ -144,21 +145,30 @@ function getSortConfig(sortBy, sortOrder) {
 /* DASHBOARD EXPIRY ALERTS */
 router.get("/alerts/expiring", auth, async (req, res) => {
   try {
+    const user = await User.findById(req.userId).select("expiryAlertDays");
+    const alertDays = user && user.expiryAlertDays ? user.expiryAlertDays : 3;
     const today = new Date();
     const alertDate = new Date();
-    alertDate.setDate(today.getDate() + 3);
+    alertDate.setDate(today.getDate() + alertDays);
 
-    const allModels = Object.values(modelMap);
+    // Query by keys
     let alerts = [];
 
-    for (const Model of allModels) {
+    for (const key of Object.keys(modelMap)) {
+      const Model = modelMap[key];
       const items = await Model.find({
         userId: req.userId,
         qty: { $gt: 0 },
         expiryDate: { $lte: alertDate }
       }).sort({ expiryDate: 1 });
 
-      alerts = alerts.concat(items);
+      const itemsWithCategory = items.map(item => {
+        const obj = item.toObject();
+        obj.category = key;
+        return obj;
+      });
+
+      alerts = alerts.concat(itemsWithCategory);
     }
 
     res.json(alerts);
@@ -300,6 +310,69 @@ router.delete("/shopping/:id", auth, async (req, res) => {
   }
 });
 
+/* BUY SHOPPING ITEM (ADD TO INVENTORY AND DELETE FROM SHOPPING LIST) */
+router.post("/shopping/:id/buy", auth, async (req, res) => {
+  try {
+    const shoppingItem = await ShoppingItem.findOne({
+      _id: req.params.id,
+      userId: req.userId
+    });
+
+    if (!shoppingItem) {
+      return res.status(404).json({ message: "Shopping item not found" });
+    }
+
+    const category = normalizeCategory(shoppingItem.category);
+    const Model = getModel(category);
+    if (!Model) {
+      return res.status(400).json({ message: "Invalid category for shopping item" });
+    }
+
+    const qty = Number(req.body.qty !== undefined ? req.body.qty : shoppingItem.qtyNeeded);
+    const unit = normalizeUnit(req.body.unit !== undefined ? req.body.unit : shoppingItem.unit);
+    const price = Number(req.body.price !== undefined ? req.body.price : 0) || 0;
+
+    let expiryDate = req.body.expiryDate;
+    if (!expiryDate) {
+      const date = new Date();
+      if (category === "vegetables") {
+        date.setDate(date.getDate() + 7);
+      } else if (category === "medicines") {
+        date.setDate(date.getDate() + 365);
+      } else if (category === "grains" || category === "pulses") {
+        date.setDate(date.getDate() + 180);
+      } else {
+        date.setDate(date.getDate() + 30);
+      }
+      expiryDate = date.toISOString().split("T")[0];
+    }
+
+    // Create the inventory item
+    const inventoryItem = await Model.create({
+      userId: req.userId,
+      name: shoppingItem.name,
+      qty,
+      unit,
+      price,
+      expiryDate
+    });
+
+    // Delete the shopping item
+    await ShoppingItem.deleteOne({ _id: shoppingItem._id, userId: req.userId });
+
+    // Remember the suggestion
+    await rememberInventorySuggestion(req.userId, category, inventoryItem);
+
+    res.json({
+      message: "Bought successfully! Item added to inventory.",
+      item: inventoryItem
+    });
+  } catch (err) {
+    res.status(500).json({ message: "Failed to buy shopping item" });
+  }
+});
+
+
 /* GET ITEMS BY CATEGORY */
 router.get("/:category", auth, async (req, res) => {
   try {
@@ -321,9 +394,11 @@ router.get("/:category", auth, async (req, res) => {
       query.name = { $regex: q.trim(), $options: "i" };
     }
 
+    const user = await User.findById(req.userId).select("expiryAlertDays");
+    const alertDays = user && user.expiryAlertDays ? user.expiryAlertDays : 3;
     const today = new Date();
     const alertDate = new Date();
-    alertDate.setDate(today.getDate() + 3);
+    alertDate.setDate(today.getDate() + alertDays);
 
     if (expiryFilter === "soon") {
       query.expiryDate = { $gte: today, $lte: alertDate };

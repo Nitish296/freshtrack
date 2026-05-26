@@ -4,6 +4,7 @@ const jwt = require("jsonwebtoken");
 const User = require("../models/user");
 const { sendExpiryAlertsForUser } = require("../cron/expiryJob");
 const sendEmail = require("../utils/sendEmail");
+const auth = require("../middleware/authMiddleware");
 
 const router = express.Router();
 
@@ -94,6 +95,38 @@ router.post("/login", async (req, res) => {
   } catch (err) {
     console.error("Login error:", err);
     res.status(500).json({ message: "Login failed" });
+  }
+});
+
+/* GET SETTINGS */
+router.get("/settings", auth, async (req, res) => {
+  try {
+    const user = await User.findById(req.userId).select("expiryAlertDays");
+    if (!user) return res.status(404).json({ message: "User not found" });
+    res.json({ expiryAlertDays: user.expiryAlertDays || 3 });
+  } catch (err) {
+    res.status(500).json({ message: "Failed to load settings" });
+  }
+});
+
+/* UPDATE SETTINGS */
+router.put("/settings", auth, async (req, res) => {
+  try {
+    const expiryAlertDays = Number(req.body.expiryAlertDays);
+    if (!expiryAlertDays || Number.isNaN(expiryAlertDays) || expiryAlertDays < 1) {
+      return res.status(400).json({ message: "Expiry alert days must be at least 1" });
+    }
+
+    const user = await User.findByIdAndUpdate(
+      req.userId,
+      { $set: { expiryAlertDays } },
+      { new: true }
+    );
+    if (!user) return res.status(404).json({ message: "User not found" });
+
+    res.json({ message: "Settings updated successfully", expiryAlertDays: user.expiryAlertDays });
+  } catch (err) {
+    res.status(500).json({ message: "Failed to update settings" });
   }
 });
 
